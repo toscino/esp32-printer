@@ -1,6 +1,6 @@
-# 🖨️ ESP32-S3 Network Receipt Printer Controller
+# 🖨️ ESP32-S3-Matrix Controller (MicroPython & C++)
 
-ESP32-S3 (ESP32-S3-Matrix) firmware that fetches monochrome bitmap (.bmp) images from the web and prints them directly to an Ethernet thermal receipt printer over raw TCP (port 9100 / ESC/POS).
+ESP32-S3-Matrix project featuring interactive 8x8 RGB LED matrix animations, QMI8658 6-axis accelerometer/gyroscope tilt interaction, and future network receipt printer control over raw TCP (port 9100 / ESC/POS).
 
 ---
 
@@ -8,84 +8,76 @@ ESP32-S3 (ESP32-S3-Matrix) firmware that fetches monochrome bitmap (.bmp) images
 
 ```text
 esp32-printer/
-├── platformio.ini              # PlatformIO build environments (ESP32-S3 & standard ESP32)
-├── .gitignore                  # Git ignore rules for PIO, secrets, binaries & OS files
-├── README.md                   # Project overview and instructions
+├── main.py                     # Main MicroPython app (LED blink, rainbow, & tilt spirit level)
+├── matrix.py                   # 8x8 WS2812 RGB LED Matrix driver (GPIO 14)
+├── qmi8658.py                  # QMI8658 6-Axis IMU driver (I2C: SDA=11, SCL=12)
+├── config.py                   # Hardware pin definitions & settings
+├── secrets.example.py          # Credentials template (copy to secrets.py)
+├── .gitignore                  # Git rules for MicroPython, PIO, and secrets
 │
-├── include/                    # Header files
-│   ├── config.h                # Pin definitions, printer dot widths & timing
-│   └── credentials.example.h   # Wi-Fi, printer IP, and URL template (copy to credentials.h)
+├── experiments/                # 🧪 JANK LAB: Non-production code & quick test snippets
+│   ├── README.md               # Guidelines for scratchpad and snippets
+│   ├── snippets/               # Standalone test scripts to run directly via mpremote
+│   │   ├── micropython_blink_test.py    # Minimal 10-line NeoPixel blinker
+│   │   ├── micropython_i2c_scan.py      # I2C device scanner
+│   │   ├── micropython_color_tilt.py    # Direct Accel -> RGB color mapper
+│   │   ├── raw_socket_test.cpp          # Draft C++ raw socket tester
+│   │   └── escpos_helpers_draft.cpp     # Draft C++ ESC/POS helpers
+│   └── scratchpad/
+│       └── test_log.md         # Hardware notebook & test results
 │
-├── src/                        # Production firmware source
-│   └── main.cpp                # Main app: Wi-Fi, socket connection, test printing
+├── cpp/                        # 📦 C++ / PlatformIO codebase (preserved for testing)
+│   ├── platformio.ini          # PlatformIO config for ESP32-S3
+│   ├── src/main.cpp            # C++ Arduino firmware
+│   ├── include/                # C++ headers (config.h, credentials.example.h)
+│   └── lib/                    # C++ modules
 │
-├── lib/                        # Reusable C++ modules / libraries
-├── test/                       # Unit and integration tests
-├── docs/                       # Hardware pinouts & ESC/POS command cheatsheet
-│   ├── escpos_protocol.md      # Command cheatsheet (GS v 0, alignment, QR codes)
-│   └── hardware.md             # ESP32-S3 Matrix pinout & network topology
+├── tools/                      # Host PC Python utilities
+│   ├── test_raw_print.py       # Print test receipts/QR directly from PC over port 9100
+│   └── generate_test_bmp.py    # Generates 1-bit monochrome test BMP images
 │
-├── experiments/                # 🧪 JANK LAB: Non-production code & scratchpad
-│   ├── README.md               # Guidelines on what goes in here
-│   ├── snippets/               # Isolated code snippets, draft algorithms, test functions
-│   ├── scratchpad/             # Test logs, hardware quirks, and session notes
-│   └── test_payloads/          # Hex strings, raw ESC/POS dumps, weird BMPs
-│
-├── tools/                      # Host PC Python tools
-│   ├── test_raw_print.py       # Print test text / QR / receipts directly from PC over port 9100
-│   └── generate_test_bmp.py    # Generate valid 1-bit monochrome test BMP images
-│
-└── assets/                     # Sample assets & test files
-    └── samples/
-        └── sample_test_58mm.bmp
+└── docs/                       # Technical references
+    ├── hardware.md             # Pinouts (LED Matrix GPIO 14, I2C SDA 11 / SCL 12)
+    └── escpos_protocol.md      # ESC/POS commands & bitmap raster cheatsheet
 ```
 
 ---
 
-## 🚀 Quick Start
+## ⚡ MicroPython Quickstart (using `mpremote`)
 
-### 1. Configure Credentials
-Copy `include/credentials.example.h` to `include/credentials.h` and update with your local network settings:
-```c
-#define WIFI_SSID       "YourWiFiNetwork"
-#define WIFI_PASSWORD   "YourWiFiPassword"
-#define PRINTER_IP      "192.168.1.200"
-#define PRINTER_PORT    9100
-#define IMAGE_URL       "http://your-server.com/test.bmp"
-```
-*(Note: `include/credentials.h` is git-ignored to prevent accidental credential leakage).*
-
-### 2. Test Printer Directly from PC (Optional)
-Before flashing the ESP32, verify your thermal printer's IP and port 9100 raw socket connection using the included Python tool:
+### 1. Install `mpremote` (if needed)
 ```bash
-# Print a test receipt
-python tools/test_raw_print.py --ip 192.168.1.200 --test-receipt
-
-# Print a QR code
-python tools/test_raw_print.py --ip 192.168.1.200 --qr "https://github.com/toscino/esp32-printer"
+pip install mpremote
 ```
 
-### 3. Build and Flash ESP32
-Using [PlatformIO](https://platformio.org/):
+### 2. Run directly on ESP32 without flashing to filesystem
+You can execute files on your connected ESP32-S3 instantly:
 ```bash
-# Build
-pio run -e esp32-s3-matrix
+# Run the full interactive demo (LED blink + Accelerometer tilt bubble level)
+mpremote run main.py
 
-# Upload & Monitor Serial Output
-pio run -e esp32-s3-matrix --target upload --target monitor
+# Or run any isolated test snippet from the Jank Lab:
+mpremote run experiments/snippets/micropython_blink_test.py
+mpremote run experiments/snippets/micropython_i2c_scan.py
+mpremote run experiments/snippets/micropython_color_tilt.py
+```
+
+### 3. Copy files to the ESP32 for standalone boot
+```bash
+mpremote cp config.py :config.py
+mpremote cp matrix.py :matrix.py
+mpremote cp qmi8658.py :qmi8658.py
+mpremote cp main.py :main.py
+```
+
+### 4. Interactive REPL
+```bash
+mpremote repl
 ```
 
 ---
 
-## 🧪 Experiments & Non-Production Code
-All exploratory testing, rough code snippets, raw socket tests, and hardware notes belong in [`experiments/`](file:///c:/Users/ianmb/.gemini/antigravity-ide/scratch/esp32-printer/experiments/README.md).
-
----
-
-## 🔗 Remote Repository
-To link this local workspace to your GitHub repository:
-```bash
-git remote add origin https://github.com/toscino/esp32-printer.git
-git branch -M main
-git push -u origin main
-```
+## 🎮 What `main.py` Does
+1. **LED Check**: Flashes primary colors and runs a smooth rainbow gradient across all 64 LEDs on GPIO 14.
+2. **I2C Bus Scan**: Detects the onboard QMI8658 IMU on GPIO 11 (SDA) / GPIO 12 (SCL) at address `0x6B`.
+3. **Tilt Bubble / Spirit Level Demo**: Uses real-time accelerometer readings `(ax, ay)` to render a glowing 2x2 physics ball that rolls across the 8x8 matrix as you tilt the board in your hands. The ball color dynamically shifts from **Green** (flat) to **Yellow/Orange/Red** (steep tilt).

@@ -1,6 +1,17 @@
 # ==========================================
-# ESP32 / PlatformIO Project .gitignore
+# ESP32 MicroPython & C++ Project .gitignore
 # ==========================================
+
+# --- Sensitive Credentials & Local Configs ---
+# Always keep secrets out of git!
+secrets.py
+*.local.py
+include/credentials.h
+include/secrets.h
+cpp/include/credentials.h
+cpp/include/secrets.h
+.env
+*.secret
 
 # PlatformIO build artifacts & libraries
 .pio/
@@ -32,16 +43,7 @@ sdkconfig.old
 *.a
 *.d
 
-# --- Sensitive Credentials & Local Configs ---
-# Always keep secrets out of git! Use credentials.example.h as reference.
-include/credentials.h
-include/secrets.h
-include/config.local.h
-*.local.h
-.env
-*.secret
-
-# Python Virtualenv & Cache (for tools and experiment scripts)
+# Python Virtualenv & Cache (for mpremote, tools and experiment scripts)
 __pycache__/
 *.py[cod]
 *$py.class
