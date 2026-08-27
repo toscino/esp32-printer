@@ -43,6 +43,72 @@ class QMI8658:
         # Check and auto-detect address if needed
         self._detect_sensor()
         self._init_sensor()
+        
+        # Tap and Double-Tap state tracking
+        self._last_g_mag = 1.0
+        self._first_tap_time = 0
+        self._last_trigger_time = 0
+
+    def detect_tap(self, threshold=0.95, debounce_ms=300):
+        """
+        Detects a single strong physical tap (higher threshold for less sensitivity).
+        """
+        now = time.ticks_ms()
+        if time.ticks_diff(now, self._last_trigger_time) < debounce_ms:
+            return False
+
+        ax, ay, az = self.read_accel()
+        current_mag = math.sqrt(ax * ax + ay * ay + az * az)
+        delta_g = abs(current_mag - self._last_g_mag)
+        self._last_g_mag = current_mag
+
+        if delta_g > threshold:
+            self._last_trigger_time = now
+            return True
+        return False
+
+    def detect_double_tap(self, threshold=0.95, min_interval_ms=70, max_interval_ms=450):
+        """
+        Detects a distinct physical DOUBLE TAP (two taps in rapid succession).
+        - threshold: minimum jerk spike per tap (default ~0.95g)
+        - min_interval_ms: debounce to prevent single-vibration bounce (default 70ms)
+        - max_interval_ms: maximum window to complete second tap (default 450ms)
+        """
+        now = time.ticks_ms()
+        
+        # Check cooldown after a successful double-tap
+        if time.ticks_diff(now, self._last_trigger_time) < 500:
+            return False
+
+        ax, ay, az = self.read_accel()
+        current_mag = math.sqrt(ax * ax + ay * ay + az * az)
+        delta_g = abs(current_mag - self._last_g_mag)
+        self._last_g_mag = current_mag
+
+        # Did a sharp tap impulse occur?
+        if delta_g > threshold:
+            # Check if this is the second tap of a double-tap pair
+            if self._first_tap_time > 0:
+                elapsed = time.ticks_diff(now, self._first_tap_time)
+                if min_interval_ms <= elapsed <= max_interval_ms:
+                    # Double tap confirmed!
+                    self._first_tap_time = 0
+                    self._last_trigger_time = now
+                    return True
+                elif elapsed > max_interval_ms:
+                    # Previous tap expired; treat this as the new first tap
+                    self._first_tap_time = now
+            else:
+                # First tap recorded
+                self._first_tap_time = now
+
+        # Timeout check: If first tap window has passed without second tap, reset
+        if self._first_tap_time > 0 and time.ticks_diff(now, self._first_tap_time) > max_interval_ms:
+            self._first_tap_time = 0
+
+        return False
+
+
 
     def _detect_sensor(self):
         """Scans bus or checks 0x6B / 0x6A"""
@@ -134,18 +200,31 @@ class QMI8658:
     def read_tilt_coords(self, matrix_width=8, matrix_height=8):
         """
         Maps current tilt directly to a float coordinate (x, y) on the matrix grid.
-        Center (flat) is (3.5, 3.5).
-        Returns: (pos_x, pos_y) clamped within 0.0 to (width-1), 0.0 to (height-1)
+        Calibrated with USB-C pointing UP:
+        - ax = +1.0 when USB-C (Top) is raised
+        - ax = -1.0 when Bottom is raised
+        - ay = +1.0 when Left is raised
+        - ay = -1.0 when Right is raised
         """
+        import config
         ax, ay, _ = self.read_accel()
-        # Scale factor: ~0.5g tilt moves from center (3.5) to edge (0 or 7)
-        # Invert axes based on standard board mounting orientation
-        center_x = (matrix_width - 1) / 2.0
-        center_y = (matrix_height - 1) / 2.0
-        
-        target_x = center_x + (ax * 5.0)
-        target_y = center_y - (ay * 5.0)
+        sensitivity = getattr(config, 'ACCEL_SENSITIVITY', 4.5)
+
+        # Physics mode:
+        # "bubble": floats to raised edge (opposite of gravity)
+        # "marble": rolls to lowered edge (with gravity)
+        mode = getattr(config, 'PHYSICS_MODE', 'bubble')
+        if mode == 'bubble':
+            target_x = 3.5 + (ay * sensitivity)
+            target_y = 3.5 - (ax * sensitivity)
+        else:
+            target_x = 3.5 - (ay * sensitivity)
+            target_y = 3.5 + (ax * sensitivity)
+
 
         clamped_x = max(0.0, min(float(matrix_width - 1), target_x))
         clamped_y = max(0.0, min(float(matrix_height - 1), target_y))
         return (clamped_x, clamped_y)
+
+
+
